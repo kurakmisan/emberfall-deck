@@ -7,7 +7,7 @@ import { ENEMIES, ELITES, BOSSES, makeEnemy, intentDamage, intentPerHit, intentL
 import { RELIC_LIST, POTION_LIST } from '../game/src/relics.js';
 import { EVENTS } from '../game/src/events.js';
 import { genRunMap, allReachable, availableNodes } from '../game/src/map_gen.js';
-import { createRun, validateMeta, scoreRun } from '../game/src/state.js';
+import { createRun, validateMeta, scoreRun, ASCENSIONS } from '../game/src/state.js';
 import { startCombat, playCard, endTurn, drawCards, attackDamage, usePotion, aliveEnemies } from '../game/src/combat.js';
 import { enterNode, claimReward, finishCombatVictory, genShop, buyShopCard, restHeal, chooseEvent, pickerChoose } from '../game/src/run_flow.js';
 
@@ -238,6 +238,30 @@ function duel(seed, def, moveIndex, relics = []) {
   const hp = run.hp;
   c.hand = []; endTurn(run);
   check('REG g1: last enemy dying to Burn at end of turn wins the combat (no empty next turn)', c.over && c.won && c.turn === 1 && run.hp === hp);
+}
+// Second audit: deck grid always fits, map guarantees hold, ascension text is true
+{
+  const { deckGridLayout } = await import('../game/src/render_screens.js');
+  let fits = true;
+  for (let n = 1; n <= 60; n++) {
+    const g = deckGridLayout(n);
+    const rows = Math.ceil(n / g.cols);
+    const bottom = g.startY + rows * (g.cardH + 8) - 8;
+    const right = g.startX + g.cols * (g.cardW + 8) - 8;
+    if (g.startY < 85.9 || bottom > 424.1 || g.startX < 39.9 || right > 1240.1 || g.cardW < 40) fits = false;
+  }
+  check('REG h1: deck viewer/picker lays out 1..60 cards fully inside the canvas, above the button', fits);
+  let missing = 0;
+  for (let s = 0; s < 500; s++) {
+    for (const act of genRunMap(new RNG('guar-' + s))) {
+      const types = new Set(act.floors.flat().map((n) => n.type));
+      for (const t of ['shop', 'rest', 'event', 'treasure']) if (!types.has(t)) missing++;
+    }
+  }
+  check('REG h2: every act of 500 maps has a shop, rest, event and treasure', missing === 0, `missing ${missing}`);
+  const e = makeEnemy(ENEMIES.ash_hound, new RNG('asc'), 1, 2);
+  e.intent = { kind: 'attack', dmg: 10, hits: 1 }; e.statuses = {};
+  check('REG h3: ascension 2 text says +2 and a 10 attack shows 12', /\+2 harder/.test(ASCENSIONS[2].desc) && intentDamage(e, 2, {}) === 12);
 }
 // Minor audit items
 {

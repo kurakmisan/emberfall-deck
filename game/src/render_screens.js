@@ -249,19 +249,36 @@ export function drawPicker(ctx, ui, run, time) {
 
 export function drawDeckGrid(ctx, ui, run, selectable, action) {
   const deck = run.deck;
-  const cols = Math.min(11, Math.max(5, Math.ceil(Math.sqrt(deck.length * 2.6))));
-  const cardW = Math.min(112, (W - 80) / cols - 8);
-  const cardH = cardW * 1.38;
-  const rows = Math.ceil(deck.length / cols);
-  const startX = W / 2 - (cols * (cardW + 8) - 8) / 2;
-  const startY = rows > 2 ? 96 : 120;
+  const { cols, cardW, cardH, startX, startY } = deckGridLayout(deck.length);
   deck.forEach((inst, i) => {
     const x = startX + (i % cols) * (cardW + 8);
-    const y = startY + Math.floor(i / cols) * (cardH + 10);
+    const y = startY + Math.floor(i / cols) * (cardH + 8);
     const ok = selectable(inst);
     drawCard(ctx, inst, x, y, cardW, cardH, { dim: !ok });
     if (ok && action) ui.regions.push({ x, y, w: cardW, h: cardH, action, data: i });
   });
+}
+
+/**
+ * Lay the whole deck out between the header (y 86) and the bottom button
+ * (y 424): pick the column count that gives the largest card that still
+ * fits every row, so no card is ever clipped or hidden, at any deck size.
+ */
+export function deckGridLayout(count) {
+  const top = 86, bottom = 424, availW = W - 80, availH = bottom - top;
+  let best = null;
+  for (let cols = 5; cols <= 20; cols++) {
+    const rows = Math.max(1, Math.ceil(count / cols));
+    const cardW = Math.min(112, availW / cols - 8, ((availH + 8) / rows - 8) / 1.38);
+    if (!best || cardW > best.cardW + 0.01) best = { cols, rows, cardW };
+  }
+  const cardH = best.cardW * 1.38;
+  const usedH = best.rows * (cardH + 8) - 8;
+  return {
+    ...best, cardH,
+    startX: W / 2 - (best.cols * (best.cardW + 8) - 8) / 2,
+    startY: top + (availH - usedH) / 2,
+  };
 }
 
 export function drawEndScreen(ctx, ui, run, meta, won, time) {
@@ -278,13 +295,14 @@ export function drawEndScreen(ctx, ui, run, meta, won, time) {
   const rows = [
     [`Floors climbed: ${s.floorsClimbed}/18`, score.floors],
     [`Combats won: ${s.combatsWon} (elites ${s.elitesSlain}, bosses ${s.bossesSlain})`, score.combats + score.elites + score.bosses],
-    [`Cards played: ${s.cardsPlayed} · damage dealt: ${s.damageDealt}`, score.deck],
-    [`Deck: ${run.deck.length} cards · relics: ${run.relics.length} · gold ◆ ${run.gold}`, score.relics + score.gold],
+    [`Deck: ${run.deck.length} cards (${s.cardsPlayed} played, ${s.damageDealt} damage dealt)`, score.deck],
+    [`Relics: ${run.relics.length} · gold ◆ ${run.gold}`, score.relics + score.gold],
     [`HP remaining: ${Math.max(0, run.hp)}/${run.maxHp}${won ? ' · victory bonus' : ''}`, score.hp + score.victory],
+    [`Ascension ${run.ascension} bonus`, score.ascension],
   ];
   rows.forEach(([label, pts], i) => {
-    text(ctx, label, 340, 168 + i * 34, 16, '#cfd8ff', 'left', '600');
-    text(ctx, String(pts), 940, 168 + i * 34, 16, '#ffd166', 'right', '900');
+    text(ctx, label, 340, 160 + i * 28, 15, '#cfd8ff', 'left', '600');
+    text(ctx, String(pts), 940, 160 + i * 28, 15, '#ffd166', 'right', '900');
   });
   ctx.strokeStyle = 'rgba(255,209,102,0.5)';
   ctx.beginPath();

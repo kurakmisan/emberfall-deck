@@ -12,7 +12,7 @@ import { availableNodes, findNode } from './map_gen.js';
 function midRun(seed = COVER_SEED) {
   const run = createRun(seed, 0);
   run.act = 2;
-  run.maxHp = 85; // Ember Heart relic
+  run.maxHp = 90; // 80 + Ember Heart relic (+10 Max HP)
   run.hp = 54;
   run.gold = 187;
   run.relics = ['first_light', 'ember_heart', 'bellows_ring', 'tide_charm'];

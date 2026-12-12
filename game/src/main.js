@@ -21,7 +21,7 @@ import {
   buyShopCard, buyShopRelic, buyShopPotion, payCardRemoval,
   restHeal, restUpgradeStart, pickerChoose, pickerCancel, chooseEvent, claimTreasure,
 } from './run_flow.js';
-import { sfx, toggleMute, isMuted } from './audio.js';
+import { sfx, toggleMute, isMuted, startMusic } from './audio.js';
 import { setupShot } from './shots.js';
 
 const canvas = document.getElementById('game');
@@ -146,6 +146,7 @@ function startRun(seed) {
   G.ui.targeting = null;
   banner('ACT 1 — THE FLOODED STAIR');
   sfx('bell');
+  startMusic();
   announce(`New run, seed ${seed}. Choose your first room.`);
 }
 
@@ -281,6 +282,7 @@ function dispatch(action, data) {
     }
     case 'clickEmpty':
       if (ui.targeting != null) { ui.targeting = null; ui.selectedCard = null; }
+      ui.potionTargeting = null;
       break;
   }
 }
@@ -292,6 +294,7 @@ function handleKey(key) {
   if (k === 'escape') {
     if (ui.overlay) { ui.overlay = null; return; }
     if (ui.targeting != null) { ui.targeting = null; ui.selectedCard = null; return; }
+    if (ui.potionTargeting != null) { ui.potionTargeting = null; return; }
     if (G.screen === 'game' && run && !['victory', 'defeat'].includes(run.screen)) ui.overlay = 'pause';
     return;
   }

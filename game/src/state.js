@@ -7,9 +7,9 @@ import { genRunMap } from './map_gen.js';
 
 export const ASCENSIONS = [
   { level: 0, name: 'Lantern Bearer', desc: 'The tower as it is.' },
-  { level: 1, name: 'Damp Wick', desc: 'Enemies have +8% HP.' },
-  { level: 2, name: 'Rising Water', desc: 'Enemies +16% HP and hit +1 harder.' },
-  { level: 3, name: 'The Ninth Dark', desc: 'Enemies +24% HP, hit +2 harder, start with a curse.' },
+  { level: 1, name: 'Damp Wick', desc: 'Enemies have +8% HP and hit +1 harder.' },
+  { level: 2, name: 'Rising Water', desc: 'Enemies +16% HP and hit +2 harder.' },
+  { level: 3, name: 'The Ninth Dark', desc: 'Enemies +24% HP, hit +3 harder, start with a curse.' },
 ];
 
 /** A fresh run: 10-card starter deck, 80 HP, 99 gold, 3-act map. */

@@ -78,7 +78,7 @@ export function sfx(name) {
   }
 }
 
-/** A slow, drowned music-box loop in D minor pentatonic. Toggle with M... (button). */
+/** A slow, drowned music-box loop in D minor pentatonic. Starts with the first run; the sound button mutes it. */
 const MELODY = [293.7, 0, 349.2, 440, 0, 392, 349.2, 0, 293.7, 0, 261.6, 293.7, 0, 220, 0, 0];
 export function toggleMusic() {
   if (musicTimer) {
@@ -95,5 +95,7 @@ export function toggleMusic() {
   }, 420);
   return true;
 }
+/** Start the music-box loop once (first run); the mute button silences it. */
+export function startMusic() { if (!musicTimer) toggleMusic(); }
 export function toggleMute() { muted = !muted; return muted; }
 export function isMuted() { return muted; }

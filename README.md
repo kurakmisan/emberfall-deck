@@ -72,13 +72,13 @@ with the vendored make.fun library in `vendor/makefun-game.ts`).
 
 Development checks (not part of the game):
 
-- `node tools/logic-test.mjs` — 76 logic checks importing the real
+- `node tools/logic-test.mjs` — 79 logic checks importing the real
   modules, including regression checks for every status and relic rule
   (Brass Lantern Block on turn 1, Exposed/Chill/Frail on the player,
   enemy Briars, damage-over-time kills) and a greedy-bot balance run
 - `node tools/tactical-bot.mjs 60 0` — a heuristic bot that reads
-  intents, blocks, drafts and rests; it wins 36 of 60 seeded runs at
-  ascension 0 (4 of 40 at ascension 3), so a full run is winnable but
+  intents, blocks, drafts and rests; it wins 38 of 60 seeded runs at
+  ascension 0 (7 of 40 at ascension 3), so a full run is winnable but
   not free. This is a bot measurement, not a human playtest.
 - `node tools/playtest.mjs` — 27 end-to-end checks driving real mouse
   clicks and key presses in headless Chromium (0 console errors, 0

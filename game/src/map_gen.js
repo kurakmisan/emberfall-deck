@@ -71,8 +71,19 @@ function link(a, b) {
 function guarantee(floors, rng, type, floorChoices) {
   const all = floors.flat();
   if (all.some((n) => n.type === type)) return;
-  const f = rng.pick(floorChoices);
-  rng.pick(floors[f]).type = type;
+  // Only ever convert a plain combat room, so one guarantee can never
+  // overwrite the room another guarantee just placed.
+  const spare = (f) => floors[f].filter((n) => n.type === 'combat');
+  const preferred = floorChoices.filter((f) => spare(f).length);
+  const fallback = [1, 2, 3, 4].filter((f) => spare(f).length);
+  const pool = preferred.length ? preferred : fallback;
+  if (pool.length) { rng.pick(spare(rng.pick(pool))).type = type; return; }
+  // No plain combat room on floors 2-5: convert an elite, or a room whose
+  // type appears more than once, so nothing unique is lost.
+  const mid = floors.slice(1, FLOORS_PER_ACT - 1).flat();
+  const count = (t) => mid.filter((n) => n.type === t).length;
+  const extra = mid.filter((n) => n.type === 'elite' || count(n.type) > 1);
+  if (extra.length) rng.pick(extra).type = type;
 }
 function rollNodeType(rng, floor) {
   if (floor === 0) return 'combat';
