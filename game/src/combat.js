@@ -3,7 +3,7 @@
 // every function returns visual events the renderer turns into floaters/sound.
 
 import { cardFx, cardCost, cardName, rollCardRewards } from './cards.js';
-import { rollEncounter, makeEnemy, advanceIntent, intentDamage } from './enemies.js';
+import { rollEncounter, makeEnemy, advanceIntent, intentDamage, intentPerHit } from './enemies.js';
 import { POTIONS, rollPotion, rollRelicOffers } from './relics.js';
 import { logLine } from './state.js';
 
@@ -22,7 +22,6 @@ export function startCombat(run, kind) {
   };
   run.combat = combat;
   const events = [];
-  if (hasRelic(run, 'brass_lantern')) combat.playerBlock += 6;
   if (hasRelic(run, 'bellows_ring')) combat.playerStatuses.fury = 1;
   if (hasRelic(run, 'briar_crown')) combat.playerStatuses.briars = 3;
   if (hasRelic(run, 'smouldering_idol')) for (const e of combat.enemies) addStatus(e.statuses, 'burn', 2);
@@ -75,7 +74,10 @@ export function startPlayerTurn(run, events = []) {
   const c = run.combat;
   c.turn++;
   c.cardsPlayedThisTurn = 0;
-  c.playerBlock = hasRelic(run, 'wardens_key') ? 2 : 0;
+  // Block resets each turn; relic Block is granted after the reset so it
+  // survives: Warden's Key every turn, Brass Lantern on the opening turn.
+  c.playerBlock = (hasRelic(run, 'wardens_key') ? 2 : 0)
+    + (c.turn === 1 && hasRelic(run, 'brass_lantern') ? 6 : 0);
   // Mending heals, Burn/Venom bite, at the start of your turn.
   if (c.playerStatuses.mending) {
     const heal = Math.min(c.playerStatuses.mending, run.maxHp - run.hp);
@@ -95,10 +97,11 @@ export function startPlayerTurn(run, events = []) {
   return events;
 }
 
-/** Attack damage after Fury (attacker), Frail (attacker), Exposed (defender). */
+/** Attack damage after Fury, Frail, Chill (attacker) and Exposed (defender). */
 export function attackDamage(base, attackerStatuses, defenderStatuses) {
   let dmg = base + (attackerStatuses.fury || 0);
   if (attackerStatuses.frail) dmg = Math.floor(dmg * 0.75);
+  dmg = Math.max(0, dmg - (attackerStatuses.chill || 0) * 2);
   if (defenderStatuses.exposed) dmg = Math.floor(dmg * 1.5);
   return Math.max(0, dmg);
 }
@@ -211,6 +214,11 @@ export function playCard(run, handIndex, targetIndex = null) {
       if (base) {
         const wasAlive = e.hp > 0;
         damageEnemy(run, e, attackDamage(base, c.playerStatuses, e.statuses), events);
+        // The defender's Briars bite the attacker on every hit (your Block absorbs it).
+        if (e.statuses.briars) {
+          damagePlayer(run, e.statuses.briars, events);
+          logLine(run, `${e.name}'s Briars prick you for ${e.statuses.briars}.`);
+        }
         if (fx.goldOnKill && wasAlive && e.hp <= 0) {
           run.gold += fx.goldOnKill;
           run.stats.goldEarned += fx.goldOnKill;
@@ -276,6 +284,12 @@ export function endTurn(run) {
   c.discard.push(...c.hand);
   c.hand = [];
   if (checkDefeat(run, events)) return events;
+  // Frail and Chill weaken YOUR attacks, so they tick down once the turn they
+  // weakened is over (a 1-stack hex therefore costs you one full turn).
+  for (const k of ['frail', 'chill']) if (c.playerStatuses[k]) addStatus(c.playerStatuses, k, -1);
+  // Hexes cast this round land after every enemy has acted, so each intent
+  // pill shows exactly the damage that enemy deals.
+  const pendingHexes = [];
 
   for (const e of c.enemies) {
     if (e.hp <= 0) continue;
@@ -285,18 +299,23 @@ export function endTurn(run) {
       addStatus(e.statuses, 'mending', -1);
     }
     tickDamageStatuses(run, e.statuses, (d) => damageEnemy(run, e, d, events, { ignoreBlock: true }), events, e);
-    if (e.hp <= 0) { advanceIntent(e); continue; }
+    if (e.hp <= 0) {
+      advanceIntent(e);
+      // Burn/Venom may have finished the last enemy: that ends the combat now.
+      if (checkVictory(run, events)) return events;
+      continue;
+    }
     e.block = 0; // last turn's block expires as its new turn begins
     const move = e.intent;
     e.lunge = 1;
     events.push({ kind: 'enemyAct', who: e, move: move.kind });
     if (move.kind === 'attack') {
-      const perHit = Math.floor(intentDamage(e, run.ascension) / (move.hits || 1));
+      const perHit = intentPerHit(e, run.ascension, c.playerStatuses);
       for (let h = 0; h < (move.hits || 1); h++) {
         if (e.hp <= 0) break; // Briars may kill it mid-swing
         damagePlayer(run, perHit, events, e);
       }
-      logLine(run, `${e.name} attacks for ${intentDamage(e, run.ascension)}.`);
+      logLine(run, `${e.name} attacks for ${intentDamage(e, run.ascension, c.playerStatuses)}.`);
     } else if (move.kind === 'block') {
       e.block += move.block;
       events.push({ kind: 'block', who: e, amount: move.block });
@@ -307,19 +326,21 @@ export function endTurn(run) {
     } else if (move.kind === 'debuff') {
       logLine(run, `${e.name}: ${move.label}.`);
     }
-    if (move.debuff && e.hp > 0) {
-      for (const [k, v] of Object.entries(move.debuff)) {
-        addStatus(c.playerStatuses, k, v);
-        events.push({ kind: 'status', who: 'player', status: k, amount: v });
-      }
-    }
+    if (move.debuff && e.hp > 0) pendingHexes.push(move.debuff);
     advanceIntent(e);
     if (checkDefeat(run, events)) return events;
     if (checkVictory(run, events)) return events;
   }
   // Duration statuses decay once per round.
   for (const e of c.enemies) for (const k of ['frail', 'exposed', 'chill']) if (e.statuses[k]) addStatus(e.statuses, k, -1);
-  for (const k of ['frail', 'exposed', 'chill']) if (c.playerStatuses[k]) addStatus(c.playerStatuses, k, -1);
+  // Exposed makes you take more, so it ticks down after the enemy round it amplified.
+  if (c.playerStatuses.exposed) addStatus(c.playerStatuses, 'exposed', -1);
+  for (const hex of pendingHexes) {
+    for (const [k, v] of Object.entries(hex)) {
+      addStatus(c.playerStatuses, k, v);
+      events.push({ kind: 'status', who: 'player', status: k, amount: v });
+    }
+  }
   if (!c.over) startPlayerTurn(run, events);
   return events;
 }

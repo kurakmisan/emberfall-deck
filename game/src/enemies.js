@@ -98,24 +98,34 @@ export function advanceIntent(enemy) {
   return chooseIntent(enemy);
 }
 
-/** Damage an intent will deal right now (Fury/Frail/Chill applied). */
-export function intentDamage(enemy, ascension = 0) {
+/**
+ * Damage ONE hit of the announced attack deals right now. Single source of
+ * truth for the intent pill and for the hit itself: the enemy's own
+ * Fury/Frail/Chill, then +50% when the player (the defender) is Exposed.
+ */
+export function intentPerHit(enemy, ascension = 0, playerStatuses = {}) {
   const m = enemy.intent;
   if (!m || m.kind !== 'attack') return 0;
   let per = m.dmg + (enemy.statuses.fury || 0) + ascension;
   if (enemy.statuses.frail) per = Math.floor(per * 0.75);
-  per -= (enemy.statuses.chill || 0) * 2;
-  return Math.max(0, per) * (m.hits || 1);
+  per = Math.max(0, per - (enemy.statuses.chill || 0) * 2);
+  if (playerStatuses.exposed) per = Math.floor(per * 1.5);
+  return per;
+}
+
+/** Total damage the announced attack will deal right now (per hit x hits). */
+export function intentDamage(enemy, ascension = 0, playerStatuses = {}) {
+  const m = enemy.intent;
+  if (!m || m.kind !== 'attack') return 0;
+  return intentPerHit(enemy, ascension, playerStatuses) * (m.hits || 1);
 }
 
 /** Short label for the intent pill, e.g. "⚔ 8×2", "🛡 12", "▲ Fury". */
-export function intentLabel(enemy, ascension = 0) {
+export function intentLabel(enemy, ascension = 0, playerStatuses = {}) {
   const m = enemy.intent;
   if (!m) return '';
   if (m.kind === 'attack') {
-    let per = m.dmg + (enemy.statuses.fury || 0) + ascension;
-    if (enemy.statuses.frail) per = Math.floor(per * 0.75);
-    per = Math.max(0, per - (enemy.statuses.chill || 0) * 2);
+    const per = intentPerHit(enemy, ascension, playerStatuses);
     return '⚔ ' + per + ((m.hits || 1) > 1 ? '×' + m.hits : '');
   }
   if (m.kind === 'block') return '🛡 ' + m.block;

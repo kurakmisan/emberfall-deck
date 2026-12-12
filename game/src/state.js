@@ -67,7 +67,7 @@ export function validateMeta(raw) {
   if (!raw || typeof raw !== 'object') return m;
   const num = (v, max) => (Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), max) : 0);
   m.runs = num(raw.runs, 100000);
-  m.wins = num(raw.wins, 100000);
+  m.wins = Math.min(m.runs, num(raw.wins, 100000));
   m.bestScore = num(raw.bestScore, 10000000);
   m.bestFloor = num(raw.bestFloor, 18);
   m.unlockedAscension = Math.min(3, num(raw.unlockedAscension, 3));

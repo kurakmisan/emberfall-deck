@@ -214,10 +214,10 @@ export function cardPrice(def) {
 export const STATUS_INFO = {
   burn:    { name: 'Burn',    icon: '🔥', desc: 'Takes Burn damage at turn start, then Burn halves.' },
   venom:   { name: 'Venom',   icon: '☠',  desc: 'Takes Venom damage at turn start, then -1.' },
-  chill:   { name: 'Chill',   icon: '❄',  desc: 'Attack intents deal 2 less per Chill. -1 per turn.' },
+  chill:   { name: 'Chill',   icon: '❄',  desc: 'Attacks deal 2 less per Chill. -1 per turn.' },
   frail:   { name: 'Frail',   icon: '◌',  desc: 'Attacks deal 25% less. -1 per turn.' },
   exposed: { name: 'Exposed', icon: '◎',  desc: 'Takes 50% more attack damage. -1 per turn.' },
   fury:    { name: 'Fury',    icon: '⚔',  desc: 'Attacks deal +1 damage per Fury.' },
   mending: { name: 'Mending', icon: '✚',  desc: 'Heals at turn start, then -1.' },
-  briars:  { name: 'Briars',  icon: '♆',  desc: 'Attackers take Briars damage.' },
+  briars:  { name: 'Briars',  icon: '♆',  desc: 'Attackers take Briars damage on every hit.' },
 };

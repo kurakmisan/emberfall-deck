@@ -3,23 +3,21 @@
 // the actual map/combat/shop systems, with consistent HP/gold/deck arithmetic.
 
 import { createRun, defaultMeta } from './state.js';
-import { makeCard } from './cards.js';
-import { startCombat } from './combat.js';
+import { makeCard, cardFx, cardCost } from './cards.js';
+import { playCard, endTurn, aliveEnemies } from './combat.js';
 import { enterNode } from './run_flow.js';
 import { availableNodes, findNode } from './map_gen.js';
-import { ENEMIES, makeEnemy } from './enemies.js';
-import { RNG } from './rng.js';
 
 /** A mid-run state: Act 2, drafted deck, relics, potions, honest counters. */
-function midRun() {
-  const run = createRun('emberfall-cover', 0);
+function midRun(seed = COVER_SEED) {
+  const run = createRun(seed, 0);
   run.act = 2;
   run.maxHp = 85; // Ember Heart relic
   run.hp = 54;
   run.gold = 187;
   run.relics = ['first_light', 'ember_heart', 'bellows_ring', 'tide_charm'];
   run.potions = ['ember_flask', 'energy_elixir'];
-  const drafted = ['pyre_waltz', 'ember_sigil', 'riptide', 'bellows', 'cinder_arc', 'venom_mist', 'stone_lantern', 'gale_cut'];
+  const drafted = ['pyre_waltz', 'ember_sigil', 'riptide', 'bellows', 'cinder_arc', 'venom_mist', 'stone_lantern', 'mist_veil'];
   run.deck = [
     ...run.deck,
     makeCard('pyre_waltz', true),
@@ -88,45 +86,39 @@ export function setupShot(name) {
     run.shop.removePrice = 75;
     return { screen: 'game', run, meta: defaultMeta(), ascension: 0 };
   }
-  // cover: Act 2 combat, turn 3, three enemies announcing intents.
-  const run = midRun();
+  // cover: an Act 2 combat that is actually PLAYED, not assembled.
+  return { screen: 'game', run: coverRun(COVER_SEED), meta: defaultMeta(), ascension: 0 };
+}
+
+// Seed picked with tools/find-cover-seed.mjs: a naturally rolled 3-enemy Act 2
+// encounter where the scripted opening below leaves a readable turn-2 board.
+export const COVER_SEED = 'emberfall-cover-897';
+
+/**
+ * Enter a real Act 2 combat room (the encounter is rolled by the game) and
+ * play it through the real engine: turn 1 plays every affordable card at the
+ * sturdiest enemy and ends the turn (the enemies really act), turn 2 plays
+ * one Block card (Mist Veil when drawn: +4 Block, draw 1) and stops. Every number in the shot comes out of
+ * playCard/endTurn, so nothing on screen can be inconsistent.
+ */
+export function coverRun(seed) {
+  const run = midRun(seed);
   const combatNode = availableNodes(run.map, 2, run.currentNodeId)
     .find((n) => n.type === 'combat') || availableNodes(run.map, 2, run.currentNodeId)[0];
   combatNode.type = 'combat';
-  run.currentNodeId = combatNode.id;
-  run.floor = combatNode.floor + 1;
-  run.screen = 'combat';
-  startCombat(run, 'combat');
-  const rng = new RNG('cover-enemies');
-  const revenant = makeEnemy(ENEMIES.tide_revenant, rng, 2, 0);
-  revenant.hp = 31; revenant.maxHp = 42; revenant.moveIndex = 1; revenant.intent = revenant.def.pattern[1]; // ATK 10
-  revenant.statuses = { exposed: 1 };
-  const witch = makeEnemy(ENEMIES.bell_witch, rng, 2, 0);
-  witch.hp = 26; witch.maxHp = 40; witch.moveIndex = 0; witch.intent = witch.def.pattern[0]; // HEX Exposed 2
-  witch.statuses = { burn: 2 };
-  const imp = makeEnemy(ENEMIES.cinder_imp, rng, 2, 0);
-  imp.hp = 14; imp.maxHp = 25; imp.moveIndex = 1; imp.intent = imp.def.pattern[1]; // ATK 3x2
-  imp.statuses = { burn: 3 };
+  enterNode(run, combatNode);
   const c = run.combat;
-  c.enemies = [revenant, witch, imp];
-  c.turn = 3;
-  c.energy = 2; // played Tide Ward this turn (3 - 1), hand 6 -> 5 via First Light
-  c.maxEnergy = 3;
-  c.playerBlock = 5;
-  c.playerStatuses = { fury: 1, mending: 1 };
-  const byId = (id, up = false) => run.deck.find((card) => card.id === id && card.up === up);
-  const hand = [byId('pyre_waltz', true), byId('riptide'), byId('venom_mist'), byId('ember_jab'), byId('tide_ward')];
-  const discard = [run.deck.filter((card) => card.id === 'tide_ward')[1], byId('kindling'),
-    run.deck.filter((card) => card.id === 'ember_jab')[1], byId('cinder_arc')];
-  const used = new Set([...hand, ...discard]);
-  c.hand = hand;
-  c.discard = discard;
-  c.drawPile = run.deck.filter((card) => !used.has(card)); // 18 - 5 - 4 = 9
-  c.exhaustPile = [];
-  run.log = [
-    'Bell Witch: Rings the Small Bell.',
-    'Turn 3 — you draw 5 cards.',
-    'Played Tide Ward. +5 Block. Energy 2/3.',
-  ];
-  return { screen: 'game', run, meta: defaultMeta(), ascension: 0 };
+  const sturdiest = () => c.enemies.indexOf([...aliveEnemies(c)].sort((a, b) => b.hp - a.hp)[0]);
+  for (let guard = 0; guard < 12 && !c.over; guard++) {
+    const i = c.hand.findIndex((card) => !cardFx(card).unplayable && cardCost(card) <= c.energy);
+    if (i < 0) break;
+    playCard(run, i, sturdiest());
+  }
+  if (!c.over) endTurn(run);
+  if (!c.over) {
+    const veil = c.hand.findIndex((card) => card.id === 'mist_veil');
+    const i = veil >= 0 ? veil : c.hand.findIndex((card) => cardFx(card).block && cardCost(card) <= c.energy);
+    if (i >= 0) playCard(run, i, sturdiest());
+  }
+  return run;
 }

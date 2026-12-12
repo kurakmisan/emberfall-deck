@@ -3,13 +3,13 @@
 // rewards, shop/rest/event flow and save validation. No DOM involved.
 import { RNG, dailySeed } from '../game/src/rng.js';
 import { CARDS, COLLECTIBLE, CURSE_IDS, STARTER_DECK, makeCard, rollCardRewards } from '../game/src/cards.js';
-import { ENEMIES, ELITES, BOSSES, makeEnemy, intentDamage, rollEncounter } from '../game/src/enemies.js';
+import { ENEMIES, ELITES, BOSSES, makeEnemy, intentDamage, intentPerHit, intentLabel, rollEncounter } from '../game/src/enemies.js';
 import { RELIC_LIST, POTION_LIST } from '../game/src/relics.js';
 import { EVENTS } from '../game/src/events.js';
 import { genRunMap, allReachable, availableNodes } from '../game/src/map_gen.js';
 import { createRun, validateMeta, scoreRun } from '../game/src/state.js';
 import { startCombat, playCard, endTurn, drawCards, attackDamage, usePotion, aliveEnemies } from '../game/src/combat.js';
-import { enterNode, claimReward, finishCombatVictory, genShop, buyShopCard, restHeal, chooseEvent } from '../game/src/run_flow.js';
+import { enterNode, claimReward, finishCombatVictory, genShop, buyShopCard, restHeal, chooseEvent, pickerChoose } from '../game/src/run_flow.js';
 
 let pass = 0;
 let fail = 0;
@@ -103,13 +103,149 @@ check('attackDamage exposed +50%', attackDamage(10, {}, { exposed: 1 }) === 15);
 // Chill + frail reduce intent damage
 {
   const e = makeEnemy(ENEMIES.coral_brute, new RNG('z'), 1, 0);
-  e.moveIndex = 1; e.intent = e.def.pattern[1]; // atk 12
+  e.moveIndex = 1; e.intent = e.def.pattern[1]; // atk 10
   const base = intentDamage(e);
   e.statuses = { chill: 2 };
   const chilled = intentDamage(e);
   e.statuses = { frail: 1 };
   const frailed = intentDamage(e);
   check('intent damage: chill -4, frail -25%', base === 10 && chilled === 6 && frailed === 7, `(${base}/${chilled}/${frailed})`);
+}
+// ---- Regression tests for the independent audit's four defects ----
+const harmless = (run) => run.combat.enemies.forEach((e) => { e.intent = { kind: 'block', block: 1 }; e.def = { ...e.def, pattern: [{ kind: 'block', block: 1 }] }; });
+function duel(seed, def, moveIndex, relics = []) {
+  const run = createRun(seed, 0);
+  run.relics.push(...relics);
+  run.screen = 'combat';
+  startCombat(run, 'combat');
+  const e = makeEnemy(def, new RNG(seed + '-e'), 1, 0);
+  e.hp = 200; e.maxHp = 200; e.moveIndex = moveIndex; e.intent = e.def.pattern[moveIndex];
+  run.combat.enemies = [e];
+  return { run, c: run.combat, e };
+}
+// (a) Brass Lantern: 6 Block is really there on turn 1 and absorbs the first hit
+{
+  const { run, c, e } = duel('reg-a', ENEMIES.ash_hound, 0, ['brass_lantern']); // atk 6
+  check('REG a1: Brass Lantern gives 6 Block on turn 1', c.turn === 1 && c.playerBlock === 6, `(block ${c.playerBlock})`);
+  const hp = run.hp;
+  c.hand = [];
+  endTurn(run);
+  check('REG a2: Brass Lantern Block absorbs the turn-1 attack (6 atk vs 6 Block = 0 HP lost)', run.hp === hp, `(hp ${hp}->${run.hp})`);
+  check('REG a3: Brass Lantern is turn 1 only (turn 2 Block 0)', c.turn === 2 && c.playerBlock === 0);
+  const both = duel('reg-a2', ENEMIES.ash_hound, 0, ['brass_lantern', 'wardens_key']);
+  check("REG a4: Brass Lantern + Warden's Key stack to 8 on turn 1", both.c.playerBlock === 8, `(block ${both.c.playerBlock})`);
+  both.c.hand = []; endTurn(both.run);
+  check("REG a5: Warden's Key alone gives 2 on turn 2", both.c.playerBlock === 2);
+  const none = duel('reg-a3', ENEMIES.ash_hound, 0);
+  check('REG a6: no relic -> 0 Block on turn 1', none.c.playerBlock === 0);
+}
+// (b) Exposed on the player raises enemy hits by 50% and the pill says so
+{
+  const { run, c, e } = duel('reg-b', ENEMIES.lantern_eater, 1); // hex Exposed 1, then atk 10
+  c.hand = []; endTurn(run); // hex lands
+  check('REG b1: enemy hex applies Exposed 1 to the player', c.playerStatuses.exposed === 1 && e.intent.dmg === 10);
+  check('REG b2: intent pill shows the Exposed damage (10 -> 15)', intentPerHit(e, 0, c.playerStatuses) === 15 && intentLabel(e, 0, c.playerStatuses) === '\u2694 15', `(${intentLabel(e, 0, c.playerStatuses)})`);
+  const hp = run.hp;
+  c.hand = []; endTurn(run);
+  check('REG b3: Exposed player really takes 15 from a 10 attack', run.hp === hp - 15, `(hp ${hp}->${run.hp})`);
+  check('REG b4: Exposed 1 expires after the enemy round it amplified', !c.playerStatuses.exposed);
+  // multi-hit: pill per-hit x hits equals real HP loss
+  const m = duel('reg-b2', ENEMIES.cinder_imp, 1); // atk 3x2
+  m.c.playerStatuses.exposed = 1;
+  const hp2 = m.run.hp;
+  m.c.hand = []; endTurn(m.run);
+  check('REG b5: multi-hit vs Exposed player: 3x2 -> 4x2 = 8, pill total = real loss', hp2 - m.run.hp === 8 && intentPerHit({ ...m.e, intent: m.e.def.pattern[1] }, 0, { exposed: 1 }) === 4, `(lost ${hp2 - m.run.hp})`);
+}
+// (b) Chill on the player weakens the player's attacks by 2 per stack
+{
+  const { run, c, e } = duel('reg-b3', ENEMIES.tide_revenant, 0); // atk 6 + Chill 1
+  const hp = run.hp;
+  c.hand = []; endTurn(run);
+  check('REG b6: Cold Grasp hits for 6 and leaves Chill 1 on the player', run.hp === hp - 6 && c.playerStatuses.chill === 1);
+  harmless(run);
+  c.hand = [makeCard('ember_jab')]; c.energy = 3;
+  const ehp = e.hp;
+  playCard(run, 0, 0);
+  check('REG b7: Chilled player deals 6 - 2 = 4 with Ember Jab', ehp - e.hp === 4, `(dealt ${ehp - e.hp})`);
+  c.hand = []; endTurn(run);
+  check('REG b8: Chill 1 expires after the player turn it weakened', !c.playerStatuses.chill);
+  check('REG b9: attackDamage chill -2/stack, never negative', attackDamage(10, { chill: 2 }, {}) === 6 && attackDamage(3, { chill: 5 }, {}) === 0);
+}
+// (c) Frail 1 on the player lasts one full player turn
+{
+  const { run, c, e } = duel('reg-c', ENEMIES.drowned_acolyte, 1); // hex Frail 1
+  c.hand = []; endTurn(run);
+  check('REG c1: Frail 1 is still on the player when their turn starts', c.playerStatuses.frail === 1, `(frail ${c.playerStatuses.frail})`);
+  harmless(run);
+  c.hand = [makeCard('ember_jab'), makeCard('ember_jab')]; c.energy = 3;
+  let ehp = e.hp;
+  playCard(run, 0, 0);
+  check('REG c2: Frail player deals floor(6 x 0.75) = 4', ehp - e.hp === 4, `(dealt ${ehp - e.hp})`);
+  ehp = e.hp; playCard(run, 0, 0);
+  check('REG c3: Frail lasts the whole turn (second attack also 4)', ehp - e.hp === 4);
+  c.hand = []; endTurn(run);
+  check('REG c4: Frail 1 gone on the following turn', !c.playerStatuses.frail);
+  c.hand = [makeCard('ember_jab')]; c.energy = 3; e.block = 0; ehp = e.hp;
+  playCard(run, 0, 0);
+  check('REG c5: damage back to 6 once Frail expired', ehp - e.hp === 6);
+  const two = duel('reg-c2', ENEMIES.shade_ferryman, 0); // hex Frail 2
+  two.c.hand = []; endTurn(two.run);
+  harmless(two.run);
+  const t1 = two.c.playerStatuses.frail;
+  two.c.hand = []; endTurn(two.run);
+  const t2 = two.c.playerStatuses.frail;
+  two.c.hand = []; endTurn(two.run);
+  check('REG c6: Frail 2 covers exactly two player turns (2 -> 1 -> gone)', t1 === 2 && t2 === 1 && !two.c.playerStatuses.frail, `(${t1}/${t2}/${two.c.playerStatuses.frail})`);
+}
+// (d) Coral Brute's Briars retaliate against attack cards
+{
+  const { run, c, e } = duel('reg-d', ENEMIES.coral_brute, 3); // buff Briars 3
+  c.hand = []; endTurn(run);
+  check('REG d1: Grows Spines gives the Coral Brute Briars 3', e.statuses.briars === 3);
+  harmless(run);
+  c.hand = [makeCard('ember_jab'), makeCard('tide_ward'), makeCard('ember_jab')]; c.energy = 3;
+  let hp = run.hp; let ehp = e.hp;
+  playCard(run, 0, 0);
+  check('REG d2: attacking into Briars costs the player 3 HP (and the hit still lands)', hp - run.hp === 3 && ehp - e.hp === 6, `(lost ${hp - run.hp})`);
+  playCard(run, 0, null); // Tide Ward +5 Block
+  hp = run.hp;
+  playCard(run, 0, 0);
+  check('REG d3: Block absorbs Briars (5 Block -> 2, no HP lost)', run.hp === hp && c.playerBlock === 2, `(block ${c.playerBlock})`);
+  run.potions = ['ember_flask']; hp = run.hp;
+  usePotion(run, 0, 0);
+  check('REG d4: potions do not trigger Briars', run.hp === hp);
+  const lethal = duel('reg-d2', ENEMIES.coral_brute, 0);
+  lethal.e.statuses.briars = 3; lethal.run.hp = 2;
+  lethal.c.hand = [makeCard('ember_jab')]; lethal.c.energy = 3;
+  playCard(lethal.run, 0, 0);
+  check('REG d5: Briars can be lethal -> defeat, HP clamped to 0', lethal.c.over && !lethal.c.won && lethal.run.hp === 0);
+}
+// Pill == real damage even when another enemy hexes earlier in the same round
+{
+  const { run, c } = duel('reg-e', ENEMIES.bell_witch, 0); // hex Exposed 2
+  const hound = makeEnemy(ENEMIES.ash_hound, new RNG('reg-e-h'), 1, 0);
+  hound.moveIndex = 1; hound.intent = hound.def.pattern[1]; // atk 8
+  c.enemies.push(hound);
+  const pill = intentDamage(hound, 0, c.playerStatuses);
+  const hp = run.hp;
+  c.hand = []; endTurn(run);
+  check('REG e1: hex cast this round lands after all enemies act (pill 8 == HP lost 8)', pill === 8 && hp - run.hp === 8 && c.playerStatuses.exposed === 2, `(pill ${pill}, lost ${hp - run.hp})`);
+}
+// Burn/Venom finishing the last enemy at end of turn must end the combat
+{
+  const { run, c, e } = duel('reg-g', ENEMIES.ash_hound, 0);
+  e.hp = 3; e.statuses = { burn: 5 };
+  const hp = run.hp;
+  c.hand = []; endTurn(run);
+  check('REG g1: last enemy dying to Burn at end of turn wins the combat (no empty next turn)', c.over && c.won && c.turn === 1 && run.hp === hp);
+}
+// Minor audit items
+{
+  const run = createRun('reg-f', 3);
+  const i = run.deck.findIndex((x) => x.id === 'heavy_chain');
+  run.picker = { mode: 'upgrade', returnScreen: 'rest' };
+  check('REG f1: curses cannot be upgraded through the picker', pickerChoose(run, i) === false && !run.deck[i].up);
+  check('REG f2: meta wins clamped to runs', validateMeta({ runs: 2, wins: 9 }).wins === 2);
 }
 // Reshuffle discard into draw
 {

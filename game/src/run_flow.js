@@ -179,7 +179,7 @@ export function pickerChoose(run, deckIndex) {
     run.deck.splice(deckIndex, 1);
     logLine(run, `${cardName(inst)} removed from your deck.`);
   } else {
-    if (inst.up) return false;
+    if (inst.up || CARDS[inst.id].rarity === 'curse') return false;
     inst.up = true;
     run.restUsed = true;
     if (hasRelic(run, 'pilgrims_staff')) run.hp = Math.min(run.maxHp, run.hp + 6);

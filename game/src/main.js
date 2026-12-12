@@ -13,7 +13,7 @@ import { attachInput } from './input.js';
 import { createRun, loadMeta, recordRun, logLine } from './state.js';
 import { dailySeed, randomSeed } from './rng.js';
 import { playCard, endTurn, usePotion, aliveEnemies } from './combat.js';
-import { needsTarget, cardName, STATUS_INFO } from './cards.js';
+import { needsTarget, cardName, cardFx, cardCost, STATUS_INFO } from './cards.js';
 import { RELICS, POTIONS } from './relics.js';
 import { findNode } from './map_gen.js';
 import {
@@ -154,6 +154,9 @@ function tryPlayCard(handIndex) {
   const c = run.combat;
   const inst = c.hand[handIndex];
   if (!inst) return;
+  // Refuse unaffordable/unplayable cards before entering target mode.
+  if (cardFx(inst).unplayable) { banner((cardName(inst) + ' is unplayable.').toUpperCase()); return; }
+  if (cardCost(inst) > c.energy) { banner('NOT ENOUGH ENERGY.'); return; }
   if (needsTarget(inst) && aliveEnemies(c).length > 1) {
     G.ui.selectedCard = handIndex;
     G.ui.targeting = handIndex;
@@ -223,6 +226,7 @@ function dispatch(action, data) {
       if (run.screen !== 'combat' || run.combat.over) break;
       ui.selectedCard = null;
       ui.targeting = null;
+      ui.potionTargeting = null;
       sfx('turn');
       const events = endTurn(run);
       presentEvents(events);

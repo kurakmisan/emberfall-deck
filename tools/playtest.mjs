@@ -177,7 +177,7 @@ if (s.runScreen === 'combat') {
   await page.waitForTimeout(250);
   s = await state();
   check('end turn (E): turn+1, energy refilled, hand redrawn',
-    s.runScreen !== 'combat' || (s.combat.turn === turnBefore + 1 && s.combat.energy >= 3 && s.combat.hand.length >= 5),
+    s.runScreen !== 'combat' || s.combat.over || (s.combat.turn === turnBefore + 1 && s.combat.energy >= 3 && s.combat.hand.length >= 5),
     `turn ${turnBefore}->${s.combat?.turn}, energy ${s.combat?.energy}, hand ${s.combat?.hand.length}`);
 }
 
@@ -295,6 +295,61 @@ s = await state();
 if (s.runScreen === 'reward') await clickRegion('claimReward', -1);
 s = await state();
 check('victory screen after final boss (staged boss HP)', s.runScreen === 'victory', `screen ${s.runScreen}`);
+
+// ---- Audit regression checks through the real UI (staged setups, real clicks) ----
+async function stagedDuel(seed, setup) {
+  await page.evaluate(([sd, fn]) => {
+    const { G, startRun, dispatch } = window.__emberfall;
+    startRun(sd);
+    const run = G.run;
+    if (fn === 'lantern') run.relics.push('brass_lantern');
+    const node = run.map[0].floors[0][0];
+    node.type = 'combat';
+    dispatch('mapNode', node.id);
+    const c = run.combat;
+    c.enemies = [c.enemies[0]];
+    const e = c.enemies[0];
+    e.hp = 150; e.maxHp = 150; e.block = 0; e.statuses = {};
+    if (fn === 'lantern') e.intent = { kind: 'attack', dmg: 6, hits: 1 };
+    if (fn === 'exposed') { e.intent = { kind: 'attack', dmg: 10, hits: 1 }; c.playerStatuses.exposed = 1; }
+    if (fn === 'briars') { e.statuses.briars = 3; e.intent = { kind: 'block', block: 1 }; }
+    if (fn === 'broke') c.energy = 0;
+  }, [seed, setup]);
+  await page.waitForTimeout(300);
+  return state();
+}
+s = await stagedDuel('audit-lantern', 'lantern');
+check('audit: Brass Lantern shows 6 Block on turn 1', s.combat.turn === 1 && s.combat.block === 6, `block ${s.combat.block}`);
+let hpBefore = s.hp;
+await page.evaluate(() => { window.__emberfall.G.run.combat.hand = []; });
+await clickRegion('endTurn');
+await page.waitForTimeout(500);
+s = await state();
+check('audit: Brass Lantern Block absorbs the first 6-damage attack', s.hp === hpBefore, `hp ${hpBefore}->${s.hp}`);
+
+s = await stagedDuel('audit-exposed', 'exposed');
+hpBefore = s.hp;
+await page.evaluate(() => { window.__emberfall.G.run.combat.hand = []; });
+await clickRegion('endTurn');
+await page.waitForTimeout(500);
+s = await state();
+check('audit: Exposed player takes 15 from a 10 attack', hpBefore - s.hp === 15, `lost ${hpBefore - s.hp}`);
+
+s = await stagedDuel('audit-briars', 'briars');
+hpBefore = s.hp;
+let jab = s.combat.hand.indexOf('ember_jab');
+if (jab < 0) { await page.evaluate(() => { const c = window.__emberfall.G.run.combat; c.hand[0].id = 'ember_jab'; }); jab = 0; }
+await clickRegion('handCard', jab);
+await page.waitForTimeout(250);
+s = await state();
+check('audit: attacking a Briars 3 enemy costs 3 HP', hpBefore - s.hp === 3, `lost ${hpBefore - s.hp}`);
+
+s = await stagedDuel('audit-broke', 'broke');
+const handBefore = s.combat.hand.length;
+const costly = s.combat.hand.findIndex((id) => id !== 'kindling');
+await clickRegion('handCard', costly);
+s = await state();
+check('audit: unaffordable card is refused before target mode', s.targeting == null && s.combat.hand.length === handBefore && s.combat.energy === 0);
 
 // Corrupt localStorage must not kill the game
 await page.evaluate(() => localStorage.setItem('emberfall-deck-meta-v1', '{"runs":"x","bestScore":1e999,"history":[null,{"score":"a"}]}'));

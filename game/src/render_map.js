@@ -11,7 +11,7 @@ const PANEL_H = 322;
 
 export function nodePos(actMap, node, panelX) {
   const floorY = PANEL_Y + PANEL_H - 36 - node.floor * ((PANEL_H - 112) / 5);
-  const frac = node.cols === 1 ? 0.5 : 0.16 + (node.col / (node.cols - 1)) * 0.68;
+  const frac = node.cols === 1 ? 0.5 : 0.12 + (node.col / (node.cols - 1)) * 0.64; // room for labels on the right
   return { x: panelX + frac * PANEL_W, y: floorY };
 }
 
@@ -75,7 +75,15 @@ export function drawMap(ctx, ui, run, time, viewOnly = false) {
       ctx.stroke();
       text(ctx, node.done ? '✓' : info.icon, p.x, p.y + 1, node.type === 'boss' ? 20 : 16,
         node.done ? '#7bd88f' : info.color, 'center', '900');
-      text(ctx, info.name, p.x, p.y + r + 9, 9.5, isAvailable ? '#ffe9bd' : '#8b93a7', 'center', '800');
+      // Room-type label sits to the RIGHT of the node, clear of the row below.
+      if (!isCurrentNode) {
+        ctx.font = '800 10px system-ui, sans-serif';
+        const lw = ctx.measureText(info.name).width;
+        rr(ctx, p.x + r + 3, p.y - 7, lw + 8, 15, 6);
+        ctx.fillStyle = 'rgba(9,12,24,0.82)';
+        ctx.fill();
+        text(ctx, info.name, p.x + r + 7, p.y + 1, 10, isAvailable ? '#ffe9bd' : '#aab3c8', 'left', '800');
+      }
       if (isCurrentNode) {
         rr(ctx, p.x + r + 3, p.y - 9, 40, 18, 8);
         ctx.fillStyle = '#fff';

@@ -70,11 +70,29 @@ image or audio files — all art is drawn and all sound is synthesised.
 (copies `game/` + `screenshots/` to `/output` and writes `dossier.json`
 with the vendored make.fun library in `vendor/makefun-game.ts`).
 
-Development checks (not part of the game): `node tools/logic-test.mjs`
-(46 logic checks importing the real modules, including a greedy-bot
-full-run balance simulation) and `node tools/playtest.mjs` (22
-end-to-end checks driving real mouse clicks and key presses in headless
-Chromium). `node tools/take-shots.mjs` re-renders the screenshots.
+Development checks (not part of the game):
+
+- `node tools/logic-test.mjs` — 76 logic checks importing the real
+  modules, including regression checks for every status and relic rule
+  (Brass Lantern Block on turn 1, Exposed/Chill/Frail on the player,
+  enemy Briars, damage-over-time kills) and a greedy-bot balance run
+- `node tools/tactical-bot.mjs 60 0` — a heuristic bot that reads
+  intents, blocks, drafts and rests; it wins 36 of 60 seeded runs at
+  ascension 0 (4 of 40 at ascension 3), so a full run is winnable but
+  not free. This is a bot measurement, not a human playtest.
+- `node tools/playtest.mjs` — 27 end-to-end checks driving real mouse
+  clicks and key presses in headless Chromium (0 console errors, 0
+  external requests)
+- `node tools/take-shots.mjs` re-renders the screenshots. The cover shot
+  is a combat actually played by the engine (`coverRun` in
+  `game/src/shots.js`); the map, shop and title shots start from a
+  staged mid-run state (Act 2 deck, relics, gold; title shows sample
+  meta progress).
+
+Rules worth knowing: the intent pill always shows the damage you will
+really take (Fury, Frail, Chill and your own Exposed included); hexes
+land after all enemies have acted and last through your next turn;
+enemy Briars hurt you on every attack-card hit and your Block absorbs it.
 
 ## License
 

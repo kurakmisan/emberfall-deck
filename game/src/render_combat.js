@@ -193,7 +193,7 @@ function drawEnemy(ctx, ui, run, e, x, index, time) {
 
   const topY = GROUND_Y - 138 * scale;
   if (!dead) {
-    drawIntentPill(ctx, e, x, topY - 36, run.ascension);
+    drawIntentPill(ctx, e, x, topY - 36, run.ascension, run.combat.playerStatuses);
     drawStatusChips(ctx, e.statuses, x, topY - 80, 'center');
   }
   text(ctx, e.name.toUpperCase(), x, GROUND_Y + 24, e.boss ? 15 : 13, e.boss ? '#ff8fab' : e.elite ? '#ffb703' : '#f1e9d2', 'center', '800');
@@ -202,9 +202,9 @@ function drawEnemy(ctx, ui, run, e, x, index, time) {
 }
 
 /** The announced next move — the planning heart of the game. */
-export function drawIntentPill(ctx, e, x, y, ascension = 0) {
+export function drawIntentPill(ctx, e, x, y, ascension = 0, playerStatuses = {}) {
   const move = e.intent;
-  const label = intentLabel(e, ascension)
+  const label = intentLabel(e, ascension, playerStatuses)
     .replace('⚔', 'ATK').replace('🛡', 'BLOCK').replace('▲', 'BUFF:').replace('▼', 'HEX:');
   const color = move.kind === 'attack' ? '#ef476f' : move.kind === 'block' ? '#4cc9f0' : move.kind === 'buff' ? '#ffb703' : '#c77dff';
   ctx.font = '800 15px system-ui, sans-serif';
